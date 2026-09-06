@@ -3,6 +3,7 @@ package scraper
 import (
 	"ABSC/internal/model"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -15,9 +16,9 @@ import (
 // ScrapeBangumiDetail 深度爬取并解析单部番剧详情页中的【字幕组RSS】与【文件列表】
 func ScrapeBangumiDetail(mikanID int) ([]model.MikanSubgroupResource, error) {
 	detailURL := fmt.Sprintf("%s/Home/Bangumi/%d", MikanBaseURL, mikanID)
-
+	log.Printf("[ScrapeBangumiDetail] 开始抓取番剧详情页: %s", detailURL)
 	// 1. 发送 HTTP 请求 (预留 UA 以免被CF拦截)
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 30 * time.Second}
 	req, _ := http.NewRequest("GET", detailURL, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 

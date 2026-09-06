@@ -14,6 +14,8 @@ import (
 
 const MikanBaseURL = "https://mikanani.kas.pub"
 
+//const MikanBaseURL = "https://mikanani.me"
+
 // parseNumericSeason 将中文或阿拉伯数字转为标准 int
 func parseNumericSeason(s string) int {
 	mapping := map[string]int{
@@ -80,7 +82,7 @@ func cleanTitleAndExtractSeason(rawTitle string) (string, int) {
 
 func ScrapeCurrentQuarter() ([]model.BangumiMetadata, error) {
 	// 1. 发送 HTTP 请求 (预留 UA 以免被CF拦截)
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 30 * time.Second}
 	req, _ := http.NewRequest("GET", MikanBaseURL, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
