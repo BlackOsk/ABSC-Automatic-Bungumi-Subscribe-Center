@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { BangumiItem, SubgroupResource, MikanEpisode } from '../types/anime';
 import { AnimeAPI } from '../api/client';
-import { X, Loader2, Filter, Layers, Radio, Sparkles } from 'lucide-react';
+import { X, Loader2, Filter, Layers, Radio, Sparkles, FileText } from 'lucide-react';
 
 interface SubscribeModalProps {
   bangumi: BangumiItem | null;
@@ -16,13 +16,13 @@ const getGroupKey = (group: SubgroupResource) => {
     : `name_${group.subgroup_name}`;
 };
 
-// 悬浮改名预览 Tooltip 状态类型
-interface PreviewTooltipState {
+// 悬浮改名预览与全文件名 Tooltip 状态类型
+interface TooltipState {
   x: number;
   y: number;
-  newName: string;
-  loading: boolean;
-  activeTitle: string;
+  fileName: string;
+  previewResult?: string;
+  previewLoading?: boolean;
 }
 
 export const SubscribeModal: React.FC<SubscribeModalProps> = ({
@@ -39,8 +39,8 @@ export const SubscribeModal: React.FC<SubscribeModalProps> = ({
   const [mustNotContain, setMustNotContain] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
-  // 🎯 悬浮重命名预览状态
-  const [previewTooltip, setPreviewTooltip] = useState<PreviewTooltipState | null>(null);
+  // 🎯 贴身悬浮 Tooltip 状态 (同时包含完整文件名与改名预览)
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
   useEffect(() => {
     if (!bangumi) return;
@@ -106,19 +106,28 @@ export const SubscribeModal: React.FC<SubscribeModalProps> = ({
 
   const currentGroupData = subgroups.find((g) => getGroupKey(g) === selectedGroupKey);
 
-  // 🎯 处理文件点击预览改名效果
+  // 🎯 1. 鼠标移动时更新 Tooltip 坐标，并显示完整文件名
+  const handleFileMouseMove = (e: React.MouseEvent, fileName: string) => {
+    setTooltip((prev) => ({
+      x: e.clientX + 14,
+      y: e.clientY + 14,
+      fileName,
+      // 如果鼠标仍在同一个文件名上移动，保留已计算好的改名结果
+      previewResult: prev?.fileName === fileName ? prev.previewResult : undefined,
+      previewLoading: prev?.fileName === fileName ? prev.previewLoading : false,
+    }));
+  };
+
+  // 🎯 2. 点击文件时触发改名预览计算
   const handleFileClick = async (e: React.MouseEvent, fileName: string) => {
-    // 提取偏移集数（未输入则默认为 0）
     const parsedOffset = customOffset.trim() !== '' ? parseInt(customOffset, 10) : 0;
     const offsetVal = isNaN(parsedOffset) ? 0 : parsedOffset;
 
-    // 设置初始 Tooltip 位置与 Loading 状态
-    setPreviewTooltip({
-      x: e.clientX + 12, // 位于光标右侧 12px
-      y: e.clientY + 12, // 位于光标下方 12px
-      newName: '',
-      loading: true,
-      activeTitle: fileName,
+    setTooltip({
+      x: e.clientX + 14,
+      y: e.clientY + 14,
+      fileName,
+      previewLoading: true,
     });
 
     try {
@@ -127,24 +136,23 @@ export const SubscribeModal: React.FC<SubscribeModalProps> = ({
         offset: offsetVal,
       });
 
-      // 竞态保护：只有当鼠标未离开当前文件时才更新回包结果
-      setPreviewTooltip((prev) => {
-        if (prev && prev.activeTitle === fileName) {
+      setTooltip((prev) => {
+        if (prev && prev.fileName === fileName) {
           return {
             ...prev,
-            loading: false,
-            newName: res.matched ? res.new_name : '未匹配到集数',
+            previewLoading: false,
+            previewResult: res.matched ? res.new_name : '未匹配到集数',
           };
         }
         return prev;
       });
     } catch {
-      setPreviewTooltip((prev) => {
-        if (prev && prev.activeTitle === fileName) {
+      setTooltip((prev) => {
+        if (prev && prev.fileName === fileName) {
           return {
             ...prev,
-            loading: false,
-            newName: '预览失败',
+            previewLoading: false,
+            previewResult: '预览失败',
           };
         }
         return prev;
@@ -152,9 +160,9 @@ export const SubscribeModal: React.FC<SubscribeModalProps> = ({
     }
   };
 
-  // 🎯 鼠标移出文件条目时，隐藏 Tooltip
+  // 🎯 3. 鼠标离开时自动隐藏 Tooltip
   const handleFileMouseLeave = () => {
-    setPreviewTooltip(null);
+    setTooltip(null);
   };
 
   const handleSubscribe = async () => {
@@ -237,11 +245,11 @@ export const SubscribeModal: React.FC<SubscribeModalProps> = ({
                 </div>
               </div>
 
-              {/* 2. 当前选中字幕组的全量文件展示列表（支持点击预览改名） */}
+              {/* 2. 当前选中字幕组的历史文件列表 (悬停显示全名 / 点击预览改名) */}
               {currentGroupData && (
                 <div className="bg-slate-950/50 rounded-xl p-3.5 border border-slate-800/80 text-xs space-y-2">
                   <div className="flex items-center justify-between font-semibold text-slate-300">
-                    <span>【{currentGroupData.subgroup_name}】发布的历史文件 (点击可预览改名):</span>
+                    <span>【{currentGroupData.subgroup_name}】发布的历史文件 (悬停看全名/点击预览):</span>
                     <span className="text-indigo-400 text-[11px] bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-500/20">
                       共 {currentGroupData.episodes.length} 个文件
                     </span>
@@ -253,13 +261,14 @@ export const SubscribeModal: React.FC<SubscribeModalProps> = ({
                       currentGroupData.episodes.map((ep: MikanEpisode, index: number) => (
                         <div
                           key={ep.id || index}
+                          onMouseMove={(e) => handleFileMouseMove(e, ep.title)}
                           onClick={(e) => handleFileClick(e, ep.title)}
                           onMouseLeave={handleFileMouseLeave}
                           className="hover:text-slate-100 hover:bg-slate-800/80 p-2 rounded-lg transition-all cursor-pointer truncate border border-transparent hover:border-indigo-500/30 flex items-center justify-between group/item"
                         >
                           <span className="truncate">• {ep.title}</span>
                           <span className="text-[10px] text-indigo-400/80 opacity-0 group-hover/item:opacity-100 transition-opacity ml-2 shrink-0 bg-indigo-500/10 px-1.5 py-0.5 rounded">
-                            点击预览
+                            点击预览改名
                           </span>
                         </div>
                       ))
@@ -352,26 +361,39 @@ export const SubscribeModal: React.FC<SubscribeModalProps> = ({
         </div>
       </div>
 
-      {/* 🎯 光标右下角悬浮改名预览 Tooltip */}
-      {previewTooltip && (
+      {/* 🎯 贴身 Floating Tooltip (显示完整文件名 & 点击后的改名预览) */}
+      {tooltip && (
         <div
           style={{
-            left: `${previewTooltip.x}px`,
-            top: `${previewTooltip.y}px`,
+            left: `${tooltip.x}px`,
+            top: `${tooltip.y}px`,
           }}
-          className="fixed z-50 pointer-events-none transform bg-slate-900/95 border border-indigo-500/50 shadow-2xl shadow-indigo-500/30 backdrop-blur-md rounded-xl px-3 py-1.5 text-xs text-white flex items-center gap-2 animate-in fade-in duration-150"
+          className="fixed z-50 pointer-events-none max-w-md bg-slate-900/95 border border-indigo-500/50 shadow-2xl shadow-indigo-500/30 backdrop-blur-md rounded-xl p-3 text-xs text-white space-y-2 animate-in fade-in duration-150 break-all"
         >
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400 animate-pulse" />
-          <span className="text-slate-400 font-sans">改名预览：</span>
-          {previewTooltip.loading ? (
-            <span className="flex items-center gap-1 text-slate-400">
+          {/* 1. 完整文件名区域 */}
+          <div className="flex items-start gap-1.5">
+            <FileText className="w-3.5 h-3.5 text-indigo-400 shrink-0 mt-0.5" />
+            <div className="font-mono text-slate-200 leading-relaxed max-h-32 overflow-y-auto">
+              {tooltip.fileName}
+            </div>
+          </div>
+
+          {/* 2. 点击推导改名效果区域 */}
+          {tooltip.previewLoading && (
+            <div className="flex items-center gap-1.5 text-slate-400 pt-1.5 border-t border-slate-800">
               <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-              推导中...
-            </span>
-          ) : (
-            <span className="font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-              {previewTooltip.newName}
-            </span>
+              <span>正在推导改名效果...</span>
+            </div>
+          )}
+
+          {tooltip.previewResult && !tooltip.previewLoading && (
+            <div className="flex items-center gap-2 pt-1.5 border-t border-slate-800">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="text-slate-400 font-sans">改名预览：</span>
+              <span className="font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                {tooltip.previewResult}
+              </span>
+            </div>
           )}
         </div>
       )}
