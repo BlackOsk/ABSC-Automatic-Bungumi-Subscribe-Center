@@ -156,7 +156,10 @@ func (s *RenameService) ExecuteRenameTask(checkLimit int) error {
 		var targetSeason int
 		var relEp int
 
-		if err = database.DB.Where("title_cn = ?", titleCN).First(&bangumi).Error; err == nil {
+		// 如果当前集数已经为标准化集数（E01, E02 等），则无需再进行跨季迁移逻辑
+		if strings.HasPrefix(oldFileName, "E") {
+			log.Printf("[ExecuteRenameTask] 文件名已为标准化集数格式，无需跨季迁移: %s", oldFileName)
+		} else if err = database.DB.Where("title_cn = ?", titleCN).First(&bangumi).Error; err == nil {
 			database.DB.Where("mikan_id = ?", bangumi.MikanID).Find(&offsets)
 
 			// 推算该集数真正应该属于哪一季，以及计算扣减后的相对集数
