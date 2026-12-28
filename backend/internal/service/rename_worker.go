@@ -39,6 +39,9 @@ var episodePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)E([0-9]{2})`), // 容错支持 E01 格式
 }
 
+// 标准化集数文件名格式（如 E01.mkv、E12.mp4、E01）
+var standardEpisodePattern = regexp.MustCompile(`^E[0-9]+(\.[^.]+)?$`)
+
 // ExtractAbsoluteEpisode 从原始长文件名中提取绝对集数 (如从 "... - 13 ..." 中提取出 13)
 func ExtractAbsoluteEpisode(fileName string) (bool, int) {
 	for _, pattern := range episodePatterns {
@@ -157,33 +160,37 @@ func (s *RenameService) ExecuteRenameTask(checkLimit int) error {
 		var relEp int
 
 		// 如果当前集数已经为标准化集数（E01, E02 等），则无需再进行跨季迁移逻辑
-		if strings.HasPrefix(oldFileName, "E") {
+		if standardEpisodePattern.MatchString(oldFileName) {
 			log.Printf("[ExecuteRenameTask] 文件名已为标准化集数格式，无需跨季迁移: %s", oldFileName)
-		} else if err = database.DB.Where("title_cn = ?", titleCN).First(&bangumi).Error; err == nil {
-			database.DB.Where("mikan_id = ?", bangumi.MikanID).Find(&offsets)
-
-			// 推算该集数真正应该属于哪一季，以及计算扣减后的相对集数
-			targetSeason, relEp = DetermineTargetSeasonAndOffset(absEp, offsets)
-			expectedSavePath := path.Join(s.SeriesDirectory, titleCN, fmt.Sprintf("Season %d", targetSeason))
-
-			// 比对当前存储路径与预期路径。如果不一致，先执行 setLocation 物理迁移
-			if cleanSavePath != path.Clean(expectedSavePath) {
-				log.Printf("触发跨季自动迁移！[绝对集数 %d] 识别为 Season %d，正在将存储路径从 [%s] 迁移至 [%s]...",
-					absEp, targetSeason, cleanSavePath, expectedSavePath)
-				err := s.QBitClient.SetLocation(t.Hash, expectedSavePath)
-				if err != nil {
-					log.Printf("❌ [ExecuteRenameTask] 跨季自动迁移失败: %v", err)
-					continue
-				}
-				log.Printf("✅ [ExecuteRenameTask] 跨季自动迁移成功！")
-			}
+			continue
 
 		} else {
-			log.Printf("[ExecuteRenameTask] 番剧 [%s] 找不到该番剧的偏移配置, 默认提取出集数k后按 Ek 方式重命名", titleCN)
-			offsets = make([]model.EpisodeOffset, 0)
-			_, relEp = DetermineTargetSeasonAndOffset(absEp, offsets)
-			targetSeason = -1
-			continue
+			if err = database.DB.Where("title_cn = ?", titleCN).First(&bangumi).Error; err == nil {
+				database.DB.Where("mikan_id = ?", bangumi.MikanID).Find(&offsets)
+
+				// 推算该集数真正应该属于哪一季，以及计算扣减后的相对集数
+				targetSeason, relEp = DetermineTargetSeasonAndOffset(absEp, offsets)
+				expectedSavePath := path.Join(s.SeriesDirectory, titleCN, fmt.Sprintf("Season %d", targetSeason))
+
+				// 比对当前存储路径与预期路径。如果不一致，先执行 setLocation 物理迁移
+				if cleanSavePath != path.Clean(expectedSavePath) {
+					log.Printf("触发跨季自动迁移！[绝对集数 %d] 识别为 Season %d，正在将存储路径从 [%s] 迁移至 [%s]...",
+						absEp, targetSeason, cleanSavePath, expectedSavePath)
+					err := s.QBitClient.SetLocation(t.Hash, expectedSavePath)
+					if err != nil {
+						log.Printf("❌ [ExecuteRenameTask] 跨季自动迁移失败: %v", err)
+						continue
+					}
+					log.Printf("✅ [ExecuteRenameTask] 跨季自动迁移成功！")
+				}
+
+			} else {
+				log.Printf("[ExecuteRenameTask] 番剧 [%s] 找不到该番剧的偏移配置, 默认提取出集数k后按 Ek 方式重命名", titleCN)
+				offsets = make([]model.EpisodeOffset, 0)
+				_, relEp = DetermineTargetSeasonAndOffset(absEp, offsets)
+				targetSeason = -1
+				continue
+			}
 		}
 
 		// // 推算该集数真正应该属于哪一季，以及计算扣减后的相对集数
